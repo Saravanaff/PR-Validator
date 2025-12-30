@@ -1,0 +1,11 @@
+#!/bin/sh
+# Git commit-msg hook
+# Validates commit messages using commit-checker
+
+COMMIT_MSG_FILE=$1
+
+# Run the commit checker
+node "$(dirname "$0")/../../dist/cli.js" "$COMMIT_MSG_FILE"
+
+# Exit with the same code as the checker
+exit $?

@@ -1,0 +1,43 @@
+{
+  // Allowed commit types
+  "types": [
+    "feat",     // New feature
+    "fix",      // Bug fix
+    "docs",     // Documentation changes
+    "style",    // Code style changes (formatting, etc.)
+    "refactor", // Code refactoring
+    "perf",     // Performance improvements
+    "test",     // Adding or updating tests
+    "build",    // Build system changes
+    "ci",       // CI/CD changes
+    "chore",    // Other changes
+    "revert"    // Revert a previous commit
+  ],
+  
+  // Maximum length for subject line (default: 72)
+  "maxSubjectLength": 72,
+  
+  // Maximum length for body lines (default: 100)
+  "maxBodyLineLength": 100,
+  
+  // Require issue reference in commit message (default: false)
+  "requireIssueReference": false,
+  
+  // Patterns to match issue references
+  "issuePatterns": [
+    "#\\d+",        // GitHub issues: #123
+    "[A-Z]+-\\d+"   // JIRA: PROJ-123
+  ],
+  
+  // Allowed scopes (empty = any scope allowed)
+  "allowedScopes": [],
+  
+  // Require scope in commit message (default: false)
+  "requireScope": false,
+  
+  // Allow empty scope like "feat(): message" (default: true)
+  "allowEmptyScope": true,
+  
+  // Case sensitive type/scope matching (default: false)
+  "caseSensitive": false
+}

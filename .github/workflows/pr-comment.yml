@@ -1,0 +1,115 @@
+name: Comment on PR with Validation Results
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  comment-validation:
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+      contents: read
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 0
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '20'
+      
+      - name: Install dependencies
+        run: npm install
+      
+      - name: Build project
+        run: npm run build
+      
+      - name: Validate commits and generate report
+        id: validate
+        run: |
+          BASE_SHA=${{ github.event.pull_request.base.sha }}
+          HEAD_SHA=${{ github.event.pull_request.head.sha }}
+          COMMITS=$(git rev-list $BASE_SHA..$HEAD_SHA)
+          
+          REPORT="## 🔍 Commit Message Validation Report\n\n"
+          INVALID_COUNT=0
+          VALID_COUNT=0
+          
+          for commit in $COMMITS; do
+            commit_msg=$(git log -1 --pretty=%B $commit)
+            commit_short=$(git log -1 --pretty=%h $commit)
+            commit_subject=$(git log -1 --pretty=%s $commit)
+            
+            echo "$commit_msg" | node dist/cli.js > /tmp/result.txt 2>&1
+            
+            if [ $? -eq 0 ]; then
+              REPORT="${REPORT}✅ \`$commit_short\` - $commit_subject\n"
+              VALID_COUNT=$((VALID_COUNT + 1))
+            else
+              REPORT="${REPORT}❌ \`$commit_short\` - $commit_subject\n"
+              REPORT="${REPORT}\`\`\`\n$(cat /tmp/result.txt)\n\`\`\`\n"
+              INVALID_COUNT=$((INVALID_COUNT + 1))
+            fi
+          done
+          
+          REPORT="${REPORT}\n---\n"
+          REPORT="${REPORT}**Summary:** $VALID_COUNT valid, $INVALID_COUNT invalid\n\n"
+          
+          if [ $INVALID_COUNT -gt 0 ]; then
+            REPORT="${REPORT}### ⚠️ Action Required\n\n"
+            REPORT="${REPORT}Please fix the invalid commit messages using:\n"
+            REPORT="${REPORT}\`\`\`bash\ngit rebase -i HEAD~$((VALID_COUNT + INVALID_COUNT))\n\`\`\`\n\n"
+            REPORT="${REPORT}**Conventional Commit Format:**\n"
+            REPORT="${REPORT}\`type(scope): subject\`\n\n"
+            REPORT="${REPORT}**Allowed types:** feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert\n"
+          else
+            REPORT="${REPORT}### ✅ All commits are valid!\n"
+          fi
+          
+          # Save report to file
+          echo -e "$REPORT" > /tmp/pr-comment.md
+          
+          # Set output for next step
+          echo "invalid_count=$INVALID_COUNT" >> $GITHUB_OUTPUT
+      
+      - name: Comment on PR
+        uses: actions/github-script@v6
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          script: |
+            const fs = require('fs');
+            const comment = fs.readFileSync('/tmp/pr-comment.md', 'utf8');
+            
+            // Find existing comment
+            const { data: comments } = await github.rest.issues.listComments({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.issue.number,
+            });
+            
+            const botComment = comments.find(comment => 
+              comment.user.type === 'Bot' && 
+              comment.body.includes('Commit Message Validation Report')
+            );
+            
+            if (botComment) {
+              // Update existing comment
+              await github.rest.issues.updateComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                comment_id: botComment.id,
+                body: comment
+              });
+            } else {
+              // Create new comment
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: context.issue.number,
+                body: comment
+              });
+            }

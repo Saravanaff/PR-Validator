@@ -1,0 +1,111 @@
+name: Validate Commit Messages
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  validate-commits:
+    runs-on: ubuntu-latest
+    
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        with:
+          fetch-depth: 0  # Fetch all history for all branches
+      
+      - name: Setup Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '20'
+      
+      - name: Install dependencies
+        run: npm install
+      
+      - name: Build project
+        run: npm run build
+      
+      - name: Validate all commits in PR
+        run: |
+          echo "🔍 Validating commits in Pull Request..."
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          
+          # Get the base branch (usually main or master)
+          BASE_SHA=${{ github.event.pull_request.base.sha }}
+          HEAD_SHA=${{ github.event.pull_request.head.sha }}
+          
+          # Get all commits in this PR
+          COMMITS=$(git rev-list $BASE_SHA..$HEAD_SHA)
+          
+          if [ -z "$COMMITS" ]; then
+            echo "⚠️  No commits found in PR"
+            exit 0
+          fi
+          
+          TOTAL_COMMITS=$(echo "$COMMITS" | wc -l)
+          echo "📝 Found $TOTAL_COMMITS commit(s) to validate"
+          echo ""
+          
+          INVALID_COUNT=0
+          COMMIT_NUM=1
+          
+          # Validate each commit
+          for commit in $COMMITS; do
+            commit_msg=$(git log -1 --pretty=%B $commit)
+            commit_short=$(git log -1 --pretty=%h $commit)
+            commit_subject=$(git log -1 --pretty=%s $commit)
+            
+            echo "[$COMMIT_NUM/$TOTAL_COMMITS] Commit: $commit_short"
+            echo "Message: $commit_subject"
+            echo ""
+            
+            # Validate the commit message
+            echo "$commit_msg" | node dist/cli.js
+            
+            if [ $? -ne 0 ]; then
+              INVALID_COUNT=$((INVALID_COUNT + 1))
+              echo ""
+              echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+            else
+              echo "✅ Valid"
+              echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+            fi
+            
+            echo ""
+            COMMIT_NUM=$((COMMIT_NUM + 1))
+          done
+          
+          # Summary
+          echo ""
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "📊 VALIDATION SUMMARY"
+          echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+          echo "Total commits: $TOTAL_COMMITS"
+          echo "Invalid commits: $INVALID_COUNT"
+          echo "Valid commits: $((TOTAL_COMMITS - INVALID_COUNT))"
+          echo ""
+          
+          if [ $INVALID_COUNT -gt 0 ]; then
+            echo "❌ VALIDATION FAILED!"
+            echo ""
+            echo "This PR contains $INVALID_COUNT invalid commit message(s)."
+            echo "Please fix the commit messages to follow conventional commit format:"
+            echo "  type(scope): subject"
+            echo ""
+            echo "Allowed types: feat, fix, docs, style, refactor, perf, test, build, ci, chore, revert"
+            echo ""
+            echo "Examples:"
+            echo "  ✅ feat(auth): add login functionality"
+            echo "  ✅ fix(api): resolve timeout issue"
+            echo "  ✅ docs: update README"
+            echo ""
+            echo "To fix commits, use:"
+            echo "  git rebase -i HEAD~$TOTAL_COMMITS"
+            echo ""
+            exit 1
+          else
+            echo "✅ ALL COMMITS ARE VALID!"
+            echo "This PR is ready for review."
+            echo ""
+            exit 0
+          fi

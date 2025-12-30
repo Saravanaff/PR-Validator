@@ -1,0 +1,55 @@
+#!/bin/bash
+# Git Server-Side Pre-Receive Hook
+# Place this in: /path/to/repo.git/hooks/pre-receive
+# Make executable: chmod +x pre-receive
+
+# Path to your commit-checker installation on the server
+CHECKER_PATH="/opt/commit-checker"
+
+echo "🔍 Validating commits on server..."
+
+# Read stdin (oldrev newrev refname)
+while read oldrev newrev refname; do
+  # Skip branch deletions
+  if [ "$newrev" = "0000000000000000000000000000000000000000" ]; then
+    continue
+  fi
+  
+  # Get list of commits being pushed
+  if [ "$oldrev" = "0000000000000000000000000000000000000000" ]; then
+    # New branch - check all commits
+    commits=$(git rev-list $newrev)
+  else
+    # Existing branch - check new commits only
+    commits=$(git rev-list $oldrev..$newrev)
+  fi
+  
+  # Validate each commit
+  for commit in $commits; do
+    message=$(git log -1 --pretty=%B $commit)
+    commit_short=$(git log -1 --pretty=%h $commit)
+    
+    echo "Checking commit: $commit_short"
+    
+    # Run the checker
+    echo "$message" | node $CHECKER_PATH/dist/cli.js
+    
+    if [ $? -ne 0 ]; then
+      echo ""
+      echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+      echo "❌ PUSH REJECTED!"
+      echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+      echo ""
+      echo "Commit $commit_short has an invalid message."
+      echo "Please fix your commits and try again."
+      echo ""
+      echo "To fix, use:"
+      echo "  git rebase -i <base-commit>"
+      echo ""
+      exit 1
+    fi
+  done
+done
+
+echo "✅ All commits valid. Push accepted."
+exit 0
